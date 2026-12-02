@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>خزنة البيت — لوحة التحكم</title>
+<style>
+:root{--bg:#0f1720;--card:#17212c;--line:#263444;--tx:#e8eef5;--mut:#8fa3b8;--ac:#2dd4bf;--bad:#f87171;--ok:#4ade80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"Segoe UI",Tahoma,sans-serif;font-size:15px}
+header{display:flex;align-items:center;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line)}
+header h1{font-size:19px;margin:0}header span{color:var(--mut);font-size:13px}
+.logo{width:34px;height:34px;border-radius:9px;background:var(--ac);display:grid;place-items:center;color:#042f2a;font-weight:700}
+main{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;padding:18px 22px;max-width:1280px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{margin:0 0 12px;font-size:15px;color:var(--mut);font-weight:600}
+#map{width:100%;min-width:620px;height:340px}.mapw{overflow-x:auto}
+.node text{fill:var(--tx);font-size:12px;text-anchor:middle}
+.btn{background:#22313f;color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit;font-size:13px}
+.btn:hover{border-color:var(--ac)}.btn.pri{background:var(--ac);color:#042f2a;border-color:var(--ac);font-weight:600}
+.btn.bad{color:var(--bad)}
+input[type=text]{background:#0f1720;border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:7px 10px;font:inherit;font-size:13px;width:100%;direction:ltr;text-align:left}
+.dev{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.dev:last-child{border:0}.dot{width:9px;height:9px;border-radius:50%;background:#556;flex:none}.dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.dev .n{flex:1;min-width:0}.dev .n b{display:block;cursor:pointer}.dev .n small{color:var(--mut)}
+.bar{height:10px;background:#0f1720;border-radius:6px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--ac)}
+.url{font-size:22px;font-weight:700;direction:ltr;text-align:center;color:var(--ac);margin:8px 0;word-break:break-all}
+#qr{display:grid;place-items:center;background:#fff;border-radius:12px;padding:12px;width:190px;margin:0 auto}
+.log{max-height:220px;overflow:auto;font-size:13px}.log div{padding:4px 0;color:var(--mut)}.log b{color:var(--tx);font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.empty{color:var(--mut);text-align:center;padding:20px}
+</style>
+</head>
+<body>
+<header><div class="logo">خ</div><div><h1>خزنة البيت</h1><span>لوحة التحكم — تعمل على هذه الحاسبة فقط</span></div></header>
+<main>
+  <section class="card" style="grid-column:1/-1;padding-bottom:6px">
+    <h2>خريطة الشبكة</h2>
+    <div class="mapw"><svg id="map" viewBox="0 0 800 340" preserveAspectRatio="xMidYMid meet"></svg></div>
+  </section>
+
+  <div style="display:grid;gap:16px;align-content:start">
+    <section class="card"><h2>الأجهزة المتصلة بالراوتر</h2><div id="devs"></div></section>
+    <section class="card"><h2>سجل النشاط</h2><div class="log" id="log"></div></section>
+  </div>
+
+  <div style="display:grid;gap:16px;align-content:start">
+    <section class="card">
+      <h2>ادخل من الموبايل</h2>
+      <div id="qr"></div>
+      <div class="url" id="url"></div>
+      <div style="text-align:center;color:var(--mut);font-size:13px">امسح الرمز بكاميرا الموبايل — بشرط أن يكون على نفس واي‌فاي الراوتر</div>
+      <div class="row" id="addrs" style="justify-content:center"></div>
+    </section>
+    <section class="card">
+      <h2>مكان الخزن</h2>
+      <div id="space"></div>
+      <div style="margin-top:10px"><input type="text" id="path" spellcheck="false"></div>
+      <div class="row"><button class="btn pri" id="setp">تغيير المكان</button><span id="drives" class="row" style="margin:0"></span></div>
+      <div style="color:var(--mut);font-size:12px;margin-top:8px">اختر قرصاً خارجياً أو مجلداً. الملفات الحالية لا تُنقل تلقائياً.</div>
+    </section>
+  </div>
+</main>
+
+<script src="qrcode.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const fmt=b=>{if(!b)return'0';const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i?1:0)+' '+u[i]};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S=null,lastUrl='';
+async function api(p,body){const r=await fetch(p,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
+
+async function load(){
+  try{S=await api('/api/admin/state')}catch(e){return}
+  const base=S.addrs[0]?`http://${S.addrs[0].ip}:${S.port}`:'';
+  $('#url').textContent=base.replace('http://','');
+  if(base!==lastUrl){lastUrl=base;if(base){const q=qrcode(0,'M');q.addData(base);q.make();$('#qr').innerHTML=q.createSvgTag({cellSize:5,margin:0,scalable:true})}}
+  $('#addrs').innerHTML=S.addrs.length>1?S.addrs.map(a=>`<span class="btn" style="cursor:default">${a.ip}</span>`).join(''):'';
+  const pct=S.total?Math.round((S.total-S.free)/S.total*100):0;
+  $('#space').innerHTML=`<div>المحتوى المخزَّن: <b>${fmt(S.used)}</b></div><div class="bar"><i style="width:${pct}%"></i></div><small style="color:var(--mut)">المتبقي على القرص ${fmt(S.free)} من ${fmt(S.total)}</small>`;
+  if(document.activeElement!==$('#path'))$('#path').value=S.storage;
+  $('#drives').innerHTML=S.drives.map(d=>`<button class="btn" data-d="${d}">${d}</button>`).join('');
+  drawDevs();drawMap();
+  $('#log').innerHTML=S.log.map(l=>`<div><b>${esc(l.who)}</b> — ${esc(l.what)} <small>${new Date(l.t).toLocaleTimeString('ar-IQ')}</small></div>`).join('')||'<div class="empty">لا نشاط بعد</div>';
+}
+function drawDevs(){
+  $('#devs').innerHTML=S.devices.length?S.devices.slice().sort((a,b)=>b.online-a.online).map(d=>`
+  <div class="dev"><span class="dot ${d.online?'on':''}"></span>
+   <div class="n"><b data-ren="${d.id}" title="اضغط لتغيير الاسم">${esc(d.name)}${d.blocked?' (محظور)':''}</b>
+   <small>${d.online?d.ip:'غير متصل'} · ${d.files} ملف · ${fmt(d.bytes)}</small></div>
+   <button class="btn ${d.blocked?'':'bad'}" data-blk="${d.id}" data-v="${d.blocked?0:1}">${d.blocked?'فكّ الحظر':'حظر'}</button>
+   <button class="btn" data-rm="${d.id}" title="إزالة من القائمة">✕</button></div>`).join('')
+  :'<div class="empty">لا أجهزة بعد. افتح الرابط من الموبايل لتظهر هنا.</div>';
+}
+function drawMap(){
+  const W=800,svg=$('#map'),devs=S.devices.filter(d=>d.online||true).slice(0,12);
+  let h=`<defs><style>.l{stroke:#3b4f63;stroke-width:2}.l.on{stroke:#2dd4bf;stroke-dasharray:6 5;animation:f 1s linear infinite}@keyframes f{to{stroke-dashoffset:-22}}</style></defs>`;
+  const R={x:400,y:50},P={x:400,y:170};
+  h+=`<line class="l on" x1="${R.x}" y1="${R.y+22}" x2="${P.x}" y2="${P.y-30}"/>`;
+  const n=devs.length;
+  devs.forEach((d,i)=>{
+    const x=n===1?400:70+i*(660/(n-1)),y=290;
+    h+=`<line class="l ${d.online&&!d.blocked?'on':''}" x1="${R.x}" y1="${R.y+22}" x2="${x}" y2="${y-24}" opacity="${d.online?1:.35}"/>`;
+  });
+  // راوتر
+  h+=`<g class="node"><rect x="${R.x-48}" y="${R.y-20}" width="96" height="40" rx="10" fill="#22313f" stroke="#2dd4bf"/><text x="${R.x}" y="${R.y+5}">الراوتر</text><text x="${R.x}" y="${R.y-30}" style="fill:#8fa3b8;font-size:11px">${S.gateway||''}</text></g>`;
+  // حاسبة
+  h+=`<g class="node"><rect x="${P.x-60}" y="${P.y-30}" width="120" height="62" rx="12" fill="#134e48" stroke="#2dd4bf" stroke-width="2"/><text x="${P.x}" y="${P.y-5}" style="font-weight:700;font-size:14px">الحاسبة (الخزن)</text><text x="${P.x}" y="${P.y+16}" style="fill:#8fa3b8;font-size:11px">${S.addrs[0]?S.addrs[0].ip:''}</text></g>`;
+  devs.forEach((d,i)=>{
+    const x=n===1?400:70+i*(660/(n-1)),y=290,c=d.blocked?'#f87171':d.online?'#4ade80':'#556';
+    h+=`<g class="node" opacity="${d.online?1:.55}"><rect x="${x-17}" y="${y-24}" width="34" height="48" rx="7" fill="#0f1720" stroke="${c}" stroke-width="2"/><circle cx="${x}" cy="${y+16}" r="2.5" fill="${c}"/><text x="${x}" y="${y+42}">${esc(d.name.length>14?d.name.slice(0,13)+'…':d.name)}</text></g>`;
+  });
+  svg.innerHTML=h;
+}
+document.addEventListener('click',async e=>{
+  const t=e.target;
+  try{
+    if(t.dataset.blk){await api('/api/admin/device',{id:t.dataset.blk,blocked:t.dataset.v==='1'})}
+    else if(t.dataset.rm){if(confirm('إزالة الجهاز من القائمة؟ (سيعود إن اتصل ثانية)'))await api('/api/admin/device',{id:t.dataset.rm,remove:true})}
+    else if(t.dataset.ren){const n=prompt('اسم الجهاز:');if(n)await api('/api/admin/device',{id:t.dataset.ren,name:n})}
+    else if(t.dataset.d){$('#path').value=t.dataset.d+'HomeVault';$('#path').focus();return}
+    else return;
+    load();
+  }catch(er){alert(er.message)}
+});
+$('#setp').onclick=async()=>{try{await api('/api/admin/storage',{path:$('#path').value});alert('تم تغيير مكان الخزن');load()}catch(e){alert(e.message)}};
+load();setInterval(load,3000);
+</script>
+</body>
+</html>
